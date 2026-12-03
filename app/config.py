@@ -167,7 +167,7 @@ class Settings(BaseSettings):
 
     def require_secret(
         self, field_name: Literal["groq_api_key", "google_api_key"]
-    ) -> str:
+    ) -> SecretStr:
         """Return a required secret or fail with a clear configuration error."""
         value = getattr(self, field_name)
         if value is None:
@@ -176,7 +176,7 @@ class Settings(BaseSettings):
                 f"{env_name} is not configured. "
                 "Add it to your environment or .env file."
             )
-        return value.get_secret_value()
+        return value
 
     def optional_secret(self, field_name: Literal["exa_api_key"]) -> str | None:
         value = getattr(self, field_name)

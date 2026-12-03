@@ -1,17 +1,5 @@
-from fastapi import FastAPI
-from api.routes import router
+"""ASGI entry point kept for ``uvicorn main:app`` compatibility."""
 
-app = FastAPI(
-    title="AI Job Recommendation Agent",
-    description="PDF and URL document ingestion API",
-    version="0.1.0",
-)
+from app.main import app
 
-app.include_router(router)
-
-
-@app.get("/")
-def home():
-    return {
-        "message": "Job Recommendation API is running"
-    }
+__all__ = ["app"]
