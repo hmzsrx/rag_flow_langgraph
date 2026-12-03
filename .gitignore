@@ -23,6 +23,7 @@ __pycache__/
 
 # Data / DB
 chroma_db/
+data/
 *.sqlite
 *.sqlite3
 *.sqlite-shm
@@ -35,7 +36,3 @@ extracted_text.txt
 # OS
 .DS_Store
 Thumbs.db
-
-
-tools/
-agent/
