@@ -1,0 +1,27 @@
+[project]
+name = "ai-job-assistant"
+version = "0.2.0"
+description = "LangGraph RAG assistant for document Q&A and live job search"
+requires-python = ">=3.11"
+# Runtime dependencies live in requirements.txt to keep one pinned source.
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-ra"
+asyncio_mode = "auto"
+
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+exclude = ["tests/", "\\.venv/", "chroma_db/"]
