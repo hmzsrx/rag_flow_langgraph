@@ -1,144 +1,24 @@
-import sys
+import os
 from datetime import datetime
-from pathlib import Path
 
 import requests
 import streamlit as st
 
-FRONTEND_DIR = Path(__file__).resolve().parent
-if str(FRONTEND_DIR) not in sys.path:
-    sys.path.insert(0, str(FRONTEND_DIR))
+try:
+    from api_client import ApiClient, ApiError
+    from url_utils import extract_url
+except ImportError:  # imported as a package rather than as a script
+    from frontend.api_client import ApiClient, ApiError
+    from frontend.url_utils import extract_url
 
-from utils import extract_url
-
-
-DEFAULT_BACKEND = "http://127.0.0.1:8000"
-REQUEST_TIMEOUT = 180
-INGEST_TIMEOUT = 600
+DEFAULT_BACKEND = os.getenv("BACKEND_URL", "http://127.0.0.1:8000")
+BACKEND_TOKEN = os.getenv("BACKEND_API_TOKEN", "").strip() or None
 
 st.set_page_config(
     page_title="AI Job Assistant",
     page_icon="🤖",
     layout="centered",
 )
-
-
-def backend_error(response: requests.Response) -> RuntimeError:
-    try:
-        detail = response.json().get("detail", response.text)
-    except ValueError:
-        detail = response.text
-
-    return RuntimeError(f"Backend error ({response.status_code}): {detail}")
-
-
-def base_url(backend_url: str) -> str:
-    return backend_url.rstrip("/")
-
-
-def ask_backend(
-    backend_url: str,
-    question: str,
-    thread_id: str,
-    source: str | None,
-) -> dict:
-    payload = {
-        "question": question,
-        "thread_id": thread_id,
-        "source": source or None,
-    }
-
-    response = requests.post(
-        f"{base_url(backend_url)}/query-rag",
-        json=payload,
-        timeout=REQUEST_TIMEOUT,
-    )
-
-    if response.status_code != 200:
-        raise backend_error(response)
-
-    return response.json()
-
-
-def upload_pdf(backend_url: str, uploaded_file, thread_id: str) -> dict:
-    response = requests.post(
-        f"{base_url(backend_url)}/upload-pdf",
-        files={
-            "file": (
-                uploaded_file.name,
-                uploaded_file.getvalue(),
-                "application/pdf",
-            )
-        },
-        data={"thread_id": thread_id},
-        timeout=INGEST_TIMEOUT,
-    )
-
-    if response.status_code != 200:
-        raise backend_error(response)
-
-    return response.json()
-
-
-def scrape_url(backend_url: str, url: str, thread_id: str) -> dict:
-    response = requests.post(
-        f"{base_url(backend_url)}/scrape-url",
-        json={"url": url, "thread_id": thread_id},
-        timeout=INGEST_TIMEOUT,
-    )
-
-    if response.status_code != 200:
-        raise backend_error(response)
-
-    return response.json()
-
-
-def fetch_threads(backend_url: str) -> list[dict]:
-    response = requests.get(
-        f"{base_url(backend_url)}/threads",
-        timeout=REQUEST_TIMEOUT,
-    )
-
-    if response.status_code != 200:
-        raise backend_error(response)
-
-    return response.json()
-
-
-def create_thread(backend_url: str) -> str:
-    response = requests.post(
-        f"{base_url(backend_url)}/threads",
-        timeout=REQUEST_TIMEOUT,
-    )
-
-    if response.status_code != 200:
-        raise backend_error(response)
-
-    return response.json()["thread_id"]
-
-
-def fetch_thread_history(backend_url: str, thread_id: str) -> list[dict]:
-    response = requests.get(
-        f"{base_url(backend_url)}/threads/{thread_id}/messages",
-        timeout=REQUEST_TIMEOUT,
-    )
-
-    if response.status_code != 200:
-        raise backend_error(response)
-
-    return response.json().get("messages", [])
-
-
-def delete_thread(backend_url: str, thread_id: str) -> dict:
-    response = requests.delete(
-        f"{base_url(backend_url)}/threads/{thread_id}",
-        timeout=REQUEST_TIMEOUT,
-    )
-
-    if response.status_code != 200:
-        raise backend_error(response)
-
-    return response.json()
 
 
 def format_time(value: str) -> str:
@@ -195,7 +75,7 @@ def set_thread(thread_id: str, messages: list[dict] | None = None) -> None:
     st.session_state.pending_delete = None
 
 
-def bootstrap_thread(backend_url: str) -> str | None:
+def bootstrap_thread(client: ApiClient) -> str | None:
     thread_id = current_thread_id() or st.query_params.get("thread_id")
 
     if thread_id:
@@ -204,10 +84,7 @@ def bootstrap_thread(backend_url: str) -> str | None:
 
         if not st.session_state.history_loaded:
             try:
-                st.session_state.messages = fetch_thread_history(
-                    backend_url,
-                    thread_id,
-                )
+                st.session_state.messages = client.thread_messages(thread_id)
             except Exception as exc:
                 st.session_state.thread_error = str(exc)
             st.session_state.history_loaded = True
@@ -215,7 +92,7 @@ def bootstrap_thread(backend_url: str) -> str | None:
         return thread_id
 
     try:
-        thread_id = create_thread(backend_url)
+        thread_id = client.create_thread()
     except Exception as exc:
         st.session_state.thread_error = str(exc)
         return None
@@ -231,9 +108,24 @@ with st.sidebar:
         "Backend URL",
         value=DEFAULT_BACKEND,
     )
+    web_search_mode = st.selectbox(
+        "Web job search",
+        options=("Auto", "Force on", "Force off"),
+        index=0,
+        help=(
+            "Auto lets the router decide; Force on/off overrides it for "
+            "the next answer."
+        ),
+    )
 
+client = ApiClient(backend_url, BACKEND_TOKEN)
+thread_id = bootstrap_thread(client)
 
-thread_id = bootstrap_thread(backend_url)
+use_web_search = {
+    "Auto": None,
+    "Force on": True,
+    "Force off": False,
+}[web_search_mode]
 
 
 with st.sidebar:
@@ -245,7 +137,7 @@ with st.sidebar:
         disabled=thread_id is None,
     ):
         try:
-            new_thread_id = create_thread(backend_url)
+            new_thread_id = client.create_thread()
         except Exception as exc:
             st.error(f"New chat failed: {exc}")
         else:
@@ -253,10 +145,10 @@ with st.sidebar:
             st.rerun()
 
     try:
-        threads = fetch_threads(backend_url)
+        threads = client.list_threads()
     except Exception as exc:
         threads = []
-        st.warning(f"Threads load nahi ho sake: {exc}")
+        st.warning(f"Could not load threads: {exc}")
 
     for info in threads:
         label = f"{info['title'][:26]} · {info['thread_id'][:8]}"
@@ -272,9 +164,9 @@ with st.sidebar:
                 use_container_width=True,
             ):
                 try:
-                    history = fetch_thread_history(backend_url, info["thread_id"])
+                    history = client.thread_messages(info["thread_id"])
                 except Exception as exc:
-                    st.error(f"Thread open nahi ho saka: {exc}")
+                    st.error(f"Could not open thread: {exc}")
                 else:
                     set_thread(info["thread_id"], history)
                     st.rerun()
@@ -299,7 +191,7 @@ with st.sidebar:
                     use_container_width=True,
                 ):
                     try:
-                        delete_thread(backend_url, info["thread_id"])
+                        client.delete_thread(info["thread_id"])
                     except Exception as exc:
                         st.error(f"Delete failed: {exc}")
                     else:
@@ -327,7 +219,11 @@ with st.sidebar:
         st.caption(f"Thread: {current_thread_id()}")
         if threads:
             updated = next(
-                (item["updated_at"] for item in threads if item["thread_id"] == current_thread_id()),
+                (
+                    item["updated_at"]
+                    for item in threads
+                    if item["thread_id"] == current_thread_id()
+                ),
                 None,
             )
             if updated:
@@ -348,7 +244,7 @@ with st.sidebar:
     ):
         try:
             with st.spinner("Scraping, chunking and embedding webpage..."):
-                result = scrape_url(backend_url, url_input.strip(), thread_id)
+                result = client.scrape_url(thread_id, url_input.strip())
         except Exception as exc:
             st.error(f"URL ingest failed: {exc}")
         else:
@@ -369,13 +265,10 @@ with st.sidebar:
     source_filter = st.text_input(
         "Source filter (optional)",
         placeholder="https://example.com or pdf:resume.pdf",
-        help="Only retrieve chunks from this exact source within the current thread.",
+        help=("Only retrieve chunks from this exact source within the current thread."),
     )
 
-    st.caption(
-        "Start the backend with:\n\n"
-        "`uvicorn main:app --reload`"
-    )
+    st.caption("Start the backend with:\n\n`uvicorn main:app --reload`")
 
 
 st.title("AI Job Assistant")
@@ -424,20 +317,23 @@ if chat_input:
         failures: list[str] = []
 
         with st.spinner(
-            "Uploading, chunking and embedding PDF (large PDFs can take a few minutes)..."
+            "Uploading, chunking and embedding PDF "
+            "(large PDFs can take a few minutes)..."
         ):
             for uploaded_file in files:
                 try:
-                    result = upload_pdf(backend_url, uploaded_file, thread_id)
+                    result = client.upload_pdf(
+                        thread_id,
+                        uploaded_file.name,
+                        uploaded_file.getvalue(),
+                    )
                     uploaded_results.append(result)
                 except requests.ConnectionError:
                     failures.append(
-                        f"{uploaded_file.name}: backend se connect nahi ho saka."
+                        f"{uploaded_file.name}: could not reach the backend."
                     )
                 except requests.Timeout:
-                    failures.append(
-                        f"{uploaded_file.name}: upload time out ho gaya."
-                    )
+                    failures.append(f"{uploaded_file.name}: upload timed out.")
                 except Exception as exc:
                     failures.append(f"{uploaded_file.name}: {exc}")
 
@@ -445,9 +341,7 @@ if chat_input:
             {
                 "role": "user",
                 "content": text or "Uploaded document(s).",
-                "attachments": [
-                    uploaded_file.name for uploaded_file in files
-                ],
+                "attachments": [uploaded_file.name for uploaded_file in files],
             }
         )
 
@@ -485,13 +379,11 @@ if chat_input:
         url, question = extract_url(text)
 
         if url:
-            st.session_state.messages.append(
-                {"role": "user", "content": text}
-            )
+            st.session_state.messages.append({"role": "user", "content": text})
 
             try:
                 with st.spinner("Scraping, chunking and embedding URL..."):
-                    result = scrape_url(backend_url, url, thread_id)
+                    result = client.scrape_url(thread_id, url)
             except Exception as exc:
                 st.session_state.messages.append(
                     {
@@ -504,9 +396,10 @@ if chat_input:
                     {
                         "role": "assistant",
                         "content": (
-                            f"Indexed {result.get('chunks_stored', 0)} chunk(s) "
-                            f"from {result.get('url')} "
-                            f"({result.get('characters_extracted', 0)} characters)."
+                            f"Indexed {result.get('chunks_stored', 0)} "
+                            f"chunk(s) from {result.get('url')} "
+                            f"({result.get('characters_extracted', 0)} "
+                            "characters)."
                         ),
                     }
                 )
@@ -520,20 +413,18 @@ if chat_input:
         st.rerun()
 
 
-if st.session_state.pending:
+if st.session_state.pending and thread_id:
     question = st.session_state.pending
-    query_source = (
-        source_filter.strip() or st.session_state.auto_source or None
-    )
+    query_source = source_filter.strip() or st.session_state.auto_source or None
 
     with st.chat_message("assistant"):
         with st.spinner("Thinking..."):
             try:
-                result = ask_backend(
-                    backend_url=backend_url,
+                result = client.query(
                     question=question,
                     thread_id=thread_id,
                     source=query_source,
+                    use_web_search=use_web_search,
                 )
 
                 answer = result.get("answer", "No answer returned.")
@@ -559,23 +450,20 @@ if st.session_state.pending:
                 )
 
             except requests.ConnectionError:
-                error = (
-                    "Backend se connect nahi ho saka. "
-                    "Check karo ke FastAPI chal raha hai."
-                )
+                error = "Could not reach the backend. Check that FastAPI is running."
                 st.error(error)
                 st.session_state.messages.append(
                     {"role": "assistant", "content": error}
                 )
 
             except requests.Timeout:
-                error = "Backend ne time out kar diya. Dobara koshish karo."
+                error = "The backend timed out. Please try again."
                 st.error(error)
                 st.session_state.messages.append(
                     {"role": "assistant", "content": error}
                 )
 
-            except RuntimeError as exc:
+            except ApiError as exc:
                 st.error(str(exc))
                 st.session_state.messages.append(
                     {"role": "assistant", "content": str(exc)}
