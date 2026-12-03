@@ -23,6 +23,7 @@ __pycache__/
 
 # Data / DB
 chroma_db/
+data/
 *.sqlite
 *.sqlite3
 *.sqlite-shm
