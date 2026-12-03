@@ -35,7 +35,3 @@ extracted_text.txt
 # OS
 .DS_Store
 Thumbs.db
-
-
-tools/
-agent/
