@@ -148,6 +148,29 @@ def format_time(value: str) -> str:
         return ""
 
 
+def render_jobs(jobs: list[dict]) -> None:
+    if not jobs:
+        return
+
+    st.markdown("**Job listings**")
+
+    for job in jobs:
+        title = job.get("title") or "Untitled role"
+        url = job.get("url")
+        description = job.get("description")
+        published = job.get("published_date")
+
+        if url:
+            st.markdown(f"- [{title}]({url})")
+        else:
+            st.markdown(f"- {title}")
+
+        if description:
+            st.caption(description)
+        if published:
+            st.caption(f"Published: {published}")
+
+
 st.session_state.setdefault("messages", [])
 st.session_state.setdefault("pending", None)
 st.session_state.setdefault("auto_source", None)
@@ -372,6 +395,8 @@ for message in st.session_state.messages:
         if message.get("attachments"):
             st.caption("Attached: " + ", ".join(message["attachments"]))
 
+        render_jobs(message.get("jobs") or [])
+
         if message.get("context"):
             with st.expander("Retrieved context"):
                 for index, chunk in enumerate(message["context"], start=1):
@@ -513,8 +538,10 @@ if st.session_state.pending:
 
                 answer = result.get("answer", "No answer returned.")
                 context = result.get("context", [])
+                jobs = result.get("jobs", [])
 
                 st.markdown(answer)
+                render_jobs(jobs)
 
                 if context:
                     with st.expander("Retrieved context"):
@@ -527,6 +554,7 @@ if st.session_state.pending:
                         "role": "assistant",
                         "content": answer,
                         "context": context,
+                        "jobs": jobs,
                     }
                 )
 

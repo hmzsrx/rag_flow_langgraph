@@ -10,6 +10,20 @@ class QueryRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=2000)
     thread_id: str = Field(..., min_length=1, max_length=100)
     source: str | None = Field(None, max_length=300)
+    use_web_search: bool | None = Field(
+        None,
+        description=(
+            "Force or disable web job search. Leave empty to decide "
+            "automatically based on the question."
+        ),
+    )
+
+
+class JobListing(BaseModel):
+    title: str | None = None
+    url: str | None = None
+    description: str | None = None
+    published_date: str | None = None
 
 
 class PdfUploadResponse(BaseModel):
@@ -37,6 +51,7 @@ class QueryResponse(BaseModel):
     thread_id: str
     answer: str
     context: list[str]
+    jobs: list[JobListing] = Field(default_factory=list)
 
 
 class CreateThreadResponse(BaseModel):
@@ -54,6 +69,7 @@ class ThreadMessage(BaseModel):
     role: str
     content: str
     context: list[str] = Field(default_factory=list)
+    jobs: list[JobListing] = Field(default_factory=list)
 
 
 class ThreadMessagesResponse(BaseModel):

@@ -177,6 +177,7 @@ def query_rag_endpoint(request: QueryRequest):
             question=request.question,
             thread_id=request.thread_id,
             source=request.source,
+            use_web_search=request.use_web_search,
         )
 
         thread_store.touch_thread(
